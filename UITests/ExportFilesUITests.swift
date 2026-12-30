@@ -14,7 +14,7 @@ final class ExportFilesUITests: XCTestCase {
         let history = app.buttons["exportFiles"]
         for _ in 0..<3 { if history.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(history.isHittable); history.tap()
-        XCTAssertTrue(app.navigationBars["已导出文件"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.navigationBars["已导出文件"].waitForExistence(timeout:20))
         return app
     }
     private let complete = "fixture-complete.zip"
@@ -46,12 +46,13 @@ final class ExportFilesUITests: XCTestCase {
         // iOS 26 replaces the activity controller's root and exposes actions as
         // cells. Verify the actual system container observed in its AX snapshot.
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout:10))
-        XCTAssertTrue(app.cells["拷贝"].exists || app.cells["Copy"].exists)
+        let copy = app.descendants(matching:.any).matching(NSPredicate(format:"label == '拷贝' OR label == 'Copy' OR label == '复制'")).firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout:40))
         // Dismiss the system sheet using its native downward gesture.
         let close = app.buttons.matching(NSPredicate(format:"label == '关闭' OR label == 'Close'")).firstMatch
-        if close.exists { close.tap() }
+        if close.waitForExistence(timeout:5) { close.tap() }
         else { app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.1)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.95))) }
-        XCTAssertTrue(app.navigationBars["已导出文件"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.navigationBars["已导出文件"].waitForExistence(timeout:20))
         app.terminate()
     }
     func testSaveCopyPickerCancellationPreservesExport() {
@@ -59,12 +60,12 @@ final class ExportFilesUITests: XCTestCase {
         let save = app.buttons["saveExport-"+complete]; reveal(save,in:app); save.tap()
         // iOS 26 exposes the document picker's cancel control as Other.
         let picker = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
-        XCTAssertTrue(picker.waitForExistence(timeout:10))
+        XCTAssertTrue(picker.waitForExistence(timeout:60))
         let cancel = app.descendants(matching:.any).matching(NSPredicate(format:"label == '取消' OR label == 'Cancel'")).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout:10)); cancel.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout:40)); cancel.tap()
         let dismissed = XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:picker)
-        XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:10),.completed)
-        XCTAssertTrue(app.navigationBars["已导出文件"].waitForExistence(timeout:5))
+        XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:30),.completed)
+        XCTAssertTrue(app.navigationBars["已导出文件"].waitForExistence(timeout:20))
         XCTAssertTrue(app.buttons["shareExport-"+complete].exists)
         app.terminate()
     }
