@@ -62,7 +62,8 @@ public final class PrivateTXTClient: Sendable {
         var req = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData)
         req.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
         req.setValue("Baduanjin-iOS",forHTTPHeaderField:"User-Agent")
-        req.setValue("application/vnd.github+json",forHTTPHeaderField:"Accept")
+        // GET metadata for existing parts above 1 MiB requires GitHub's object media type.
+        req.setValue(missingOK ? "application/vnd.github.object+json" : "application/vnd.github+json",forHTTPHeaderField:"Accept")
         req.setValue("2022-11-28",forHTTPHeaderField:"X-GitHub-Api-Version")
         if let put {
             req.httpMethod = "PUT"
