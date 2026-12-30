@@ -13,6 +13,9 @@ import BaduanjinCore
     @Published var exporting = false
     @Published var exportProgress = ""
     @Published var shareURL: URL?
+    @Published var textShare: [URL] = []
+    @Published var uploading = false
+    @Published var uploadMessage = ""
     @Published var trend: [String: [[Double]]] = [:]
     @Published var otherTrends: [String:[String:[[Double]]]] = [:]
     @Published var pending = false
@@ -22,7 +25,7 @@ import BaduanjinCore
     private(set) var files: StudyFiles?
     let engine = BluetoothEngine()
     private var cancellation: ExportCancellation?
-    var busy: Bool { pending || engineState.magPhase.busy || engineState.headingPending || engineState.recording || engineState.saving || exporting || engineState.batch || engineState.movement }
+    var busy: Bool { pending || engineState.magPhase.busy || engineState.headingPending || engineState.recording || engineState.saving || exporting || uploading || engineState.batch || engineState.movement }
     var book: SlotBook { SlotBook(studyID: study?.id ?? "", trials: trials) }
     init() {
         do {
@@ -183,32 +186,23 @@ import BaduanjinCore
         guard rows.allSatisfy({ row in trials.contains(where:{ $0.id == row.id }) }) else { error = "记录已移入最近删除或不存在，请刷新后导出"; return }
         exporting = true; exportProgress = "准备导出…"
         let cancellation = ExportCancellation(); self.cancellation = cancellation
-        let staged = files.root.appendingPathComponent("exports/\(UUID().uuidString).partial.zip")
-        let destination = files.root.appendingPathComponent("exports/八段锦-\(BluetoothEngine.wall())-\(UUID().uuidString.prefix(8)).zip")
-        let sessions = files.sessions, allTrials = trials
-        let operations = files.root.appendingPathComponent("operations.jsonl")
-        var attachments: [String:Data] = [:]
-        do {
-            attachments["roster-at-export.json"] = try JSONEncoder().encode(roster)
-            attachments["studies-at-export.json"] = try JSONEncoder().encode(studies)
-        } catch { exporting = false; self.cancellation = nil; self.error = error.localizedDescription; return }
-        let exportAttachments = attachments
+        let root = files.root
         DispatchQueue.global(qos:.utility).async {
             do {
-                // Snapshot the journal on the worker, then stream it into ZIP.
-                // Only this operation's temporary snapshot is removed afterward.
-                let work = staged.deletingLastPathComponent().appendingPathComponent("audit-work-"+UUID().uuidString,isDirectory:true)
-                try FileManager.default.createDirectory(at:work,withIntermediateDirectories:false)
-                defer { try? FileManager.default.removeItem(at:work) }
-                var fileAttachments: [String:URL] = [:]
-                if FileManager.default.fileExists(atPath:operations.path) {
-                    let snapshot = work.appendingPathComponent("operations.jsonl")
-                    try FileManager.default.copyItem(at:operations,to:snapshot); fileAttachments["operations.jsonl"] = snapshot
+                let urls = try TextTransfer.export(root:root,trials:rows,cancel:cancellation) { done,total in
+                    DispatchQueue.main.async { self.exportProgress = "已核对 \(done)/\(total) 条 TXT" }
                 }
-                try ArchiveExporter.export(sessions:sessions,trials:rows,destination:staged,cancel:cancellation,allTrials:allTrials,attachments:exportAttachments,fileAttachments:fileAttachments) { done,total in DispatchQueue.main.async { self.exportProgress = "已整理 \(done)/\(total) 条" } }
-                try cancellation.check(); try FileManager.default.moveItem(at:staged,to:destination)
-                DispatchQueue.main.async { self.exporting = false; self.shareURL = destination; self.exportProgress = "已保存至记录 → 已导出文件，附SHA-256文件清单"; self.cancellation = nil }
-            } catch { DispatchQueue.main.async { self.exporting = false; self.error = error.localizedDescription; self.cancellation = nil; self.exportProgress = "导出未完成，原记录保留" } }
+                DispatchQueue.main.async {
+                    self.exporting = false; self.cancellation = nil
+                    self.exportProgress = "已保存 \(urls.count) 个 TXT，可在已导出文件中查看"
+                    self.textShare = urls
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.exporting = false; self.error = error.localizedDescription; self.cancellation = nil
+                    self.exportProgress = "导出未完成，已生成的 TXT 和采集记录均保留"
+                }
+            }
         }
     }
     func cancelExport() { cancellation?.cancel() }

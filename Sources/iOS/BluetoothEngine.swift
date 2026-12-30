@@ -380,7 +380,7 @@ final class BluetoothEngine: NSObject, CBCentralManagerDelegate, CBPeripheralDel
                 let mag = frame.register == 0x3a
                 if mag { d.live.magnetic(ns,d.magnetic); observePostMag(d,ns) }
                 else { d.live.quaternion(ns,frame.quaternion) }
-                if let writer, targets.contains(peripheral.identifier) { writer.derived(d.live.row(id:peripheral.identifier.uuidString,ns:ns,magnetic:mag)) }
+                if let writer, !writer.textOnly, targets.contains(peripheral.identifier) { writer.derived(d.live.row(id:peripheral.identifier.uuidString,ns:ns,magnetic:mag)) }
             }
             for i in indices { d.recent[i].add(ns); if writer != nil && actionNS > 0 && d.trialStreams.count == 4 { d.trialStreams[i].add(ns) } }
         }

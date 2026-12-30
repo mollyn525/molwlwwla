@@ -30,6 +30,16 @@ final class ExportFilesUITests: XCTestCase {
         }
         XCTFail("Action row must be fully visible above the tab bar: \(element.frame)")
     }
+    func testUploadStartsOfflineWithNoCredentialsOrActiveUpload() {
+        let app = openHistory()
+        app.navigationBars.firstMatch.buttons.element(boundBy:0).tap()
+        let entry = app.buttons["privateTXT"]
+        reveal(entry,in:app); entry.tap()
+        XCTAssertTrue(app.navigationBars["上传 TXT"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.secureTextFields["githubToken"].exists)
+        XCTAssertFalse(app.buttons["loadPrivateRepos"].isEnabled)
+        XCTAssertFalse(app.buttons["confirmTXT"].isEnabled)
+    }
     func testExistingExportCanBeSharedAgain() {
         let app = openHistory()
         let share = app.buttons["shareExport-"+complete]; reveal(share,in:app); share.tap()

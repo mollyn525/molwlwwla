@@ -62,7 +62,7 @@ extension BluetoothEngine {
                     throw LabError.invalid("请先完成当前受试者、当前设备配置下的静态和动态校正采集")
                 }
             }
-            var meta: [String:Any] = ["schema_version":8,"quality_policy":QualityPolicy.current.metadata,"platform":"iOS","package":Bundle.main.bundleIdentifier ?? "dev.imulink.baduanjin.ios",
+            var meta: [String:Any] = ["schema_version":9,"storage":VendorTXT.storage,"quality_policy":QualityPolicy.current.metadata,"platform":"iOS","package":Bundle.main.bundleIdentifier ?? "dev.imulink.baduanjin.ios",
                 "app_version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "unknown",
                 "app_build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "unknown",
                 "system_version":ProcessInfo.processInfo.operatingSystemVersionString,"identity_kind":"corebluetooth_uuid_not_mac",
@@ -71,7 +71,7 @@ extension BluetoothEngine {
                 "internal_sampling_synchronization_verified":false,"sampling_clock":"phone_receive_monotonic_not_sensor_sampling","host_query_hz":queryHz,
                 "relative_pose_method":"conjugate_normalized_reference_times_normalized_current; neutral_reference_not_anatomical_frame"]
             meta["mounting_label"] = study.map { ($0.mountingLabel ?? .vertical).rawValue }
-            meta["live_monitor"] = PoseMonitor.definition
+            meta["monitor_storage"] = "live_only"
             meta["magnetic_reference_ut"] = FieldReading.reference
             meta["devices"] = selected.map { id,d in ["address":id.uuidString,"name":d.name,"firmware":d.firmware,"settings":Dictionary(uniqueKeysWithValues:d.settings.map { (String($0.key),$0.value) })] as [String:Any] }
             meta["formal_start_policy"] = "15_ready_connections_and_inertial_gt40; wear_reference_configuration_are_reminders"
@@ -79,7 +79,7 @@ extension BluetoothEngine {
                 let check = Preflight.evaluate(study:study?.id,nextAction:assignment?.action ?? 0,roster:roster,devices:links.values.map { readiness($0,Self.now()) },idle:idle(),bluetooth:true,freeBytes:freeBytes,fresh:true,normalMode:!passive,classificationOK:classificationOK)
                 meta["preflight_reminders"] = check.reminders.map { ["id":$0.id,"title":$0.title,"detail":$0.detail] }
             }
-            meta["relative_pose_missing_reference_policy"] = "raw_data_retained; no_fabricated_or_diagnostic_or_other_study_reference"
+            meta["relative_pose_missing_reference_policy"] = "live_only; no_fabricated_reference"
             if let study { meta["study"] = try JSONFile.object(study); meta["study_id"] = study.id }
             if let calibration {
                 meta["subject_calibration"] = try JSONFile.object(calibration)

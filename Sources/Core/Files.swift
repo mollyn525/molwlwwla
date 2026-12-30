@@ -150,8 +150,17 @@ public final class StudyFiles {
                 if fm.fileExists(atPath: review.path) { trial.reviews = try JSONFile.decode([Review].self, from: review) }
                 if !trial.reviewValid { trial.qualityPassed = false; warnings.append("\(trial.id)：复核历史损坏") }
                 if trial.qualityPassed {
-                    let expected = ArchiveExporter.required + (meta["live_monitor"] != nil ? [PoseMonitor.file] : [])
+                    let compact = meta["storage"] as? String == VendorTXT.storage
+                    let expected = compact ? [VendorTXT.file] : ArchiveExporter.required + (meta["live_monitor"] != nil ? [PoseMonitor.file] : [])
                     let missing = expected.filter { !fm.fileExists(atPath:dir.appendingPathComponent($0).path) }
+                    if compact && missing.isEmpty {
+                        let url = dir.appendingPathComponent(VendorTXT.file)
+                        let attrs = try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+                        if attrs.isSymbolicLink == true || attrs.isRegularFile != true || attrs.fileSize != (summary["txt_bytes"] as? Int) ||
+                            (summary["txt_rows"] as? Int ?? 0) < 1 || (summary["txt_sha256"] as? String)?.count != 64 {
+                            trial.qualityPassed = false; warnings.append("\(trial.id)：TXT 不完整，不能计为合格")
+                        }
+                    }
                     if !missing.isEmpty { trial.qualityPassed = false; warnings.append("\(trial.id)：记录缺少必要文件："+missing.joined(separator:"、")) }
                 }
                 trials.append(trial)
@@ -183,15 +192,30 @@ public final class SessionWriter {
     public let directory: URL
     private let io = DispatchQueue(label: "dev.imulink.ios.files"), lock = NSLock()
     private var handles: [String: FileHandle] = [:], queued = 0, closed = false
+    private let textStream: VendorTXT.Stream?
+    public var textOnly: Bool { textStream != nil }
+    private var textBuffer = Data(), textHash = SHA256()
     private var result = WriterResult(dropped: 0, error: "", peak: 0, notifications: 0, frames: 0)
     public static let header = "elapsed_ns,wall_ms,address,type,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,qw,qx,qy,qz,mx_raw,my_raw,mz_raw,register,packet_hex,quaternion_norm,quaternion_norm_check\n"
     public init(root: URL, metadata: [String: Any]) throws {
+        textStream = metadata["storage"] as? String == VendorTXT.storage ? VendorTXT.Stream(metadata:metadata) : nil
         let free = (try FileManager.default.attributesOfFileSystem(forPath: root.path)[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0
         guard free >= 256*1024*1024 else { throw LabError.invalid("可用空间不足256MiB") }
         directory = root.appendingPathComponent("\(Int64(Date().timeIntervalSince1970*1000))-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
         try JSONFile.write(metadata, to: directory.appendingPathComponent("metadata.json"))
         do {
+            if textOnly {
+                let url = directory.appendingPathComponent(VendorTXT.file)
+                let header = VendorTXT.headerBytes
+                try header.write(to:url,options:.withoutOverwriting)
+                let handle = try FileHandle(forWritingTo:url)
+                handles[VendorTXT.file] = handle
+                try handle.seekToEnd()
+                textHash.update(data:header)
+                result.storedBytes = UInt64(header.count)
+                return
+            }
             for name in ["notifications.jsonl","samples.csv","events.jsonl","relative_pose.csv",PoseMonitor.file] {
                 let url = directory.appendingPathComponent(name); guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw LabError.invalid("创建记录文件失败") }; handles[name] = try FileHandle(forWritingTo: url)
             }
@@ -214,26 +238,60 @@ public final class SessionWriter {
         }
     }
     public func raw(id: String, ns: UInt64, wall: Int64, data: Data) {
+        if textOnly { lock.lock(); if !closed { result.notifications += 1 }; lock.unlock(); return }
         do { var line = try JSONFile.bytes(["elapsed_ns":ns,"wall_ms":wall,"address":id,"hex":WitProtocol.hex(data)]); line.append(10); append("notifications.jsonl", line, notification: true) }
         catch { recordError(error) }
     }
-    public func frame(id: String, ns: UInt64, wall: Int64, frame: WitFrame, verified: Bool) { append("samples.csv", Data(frame.csv(identifier: id, ns: ns, wall: wall, inertialVerified: verified).utf8), frame: true) }
+    // Work is serialized away from the CoreBluetooth queue. Only complete rows are buffered.
+    private func writeTextBuffer() throws {
+        guard !textBuffer.isEmpty else { return }
+        guard let sink = handles[VendorTXT.file] else { throw LabError.invalid("TXT 文件不可用") }
+        try sink.write(contentsOf:textBuffer)
+        textHash.update(data:textBuffer)
+        lock.lock(); result.storedBytes += UInt64(textBuffer.count); lock.unlock()
+        textBuffer.removeAll(keepingCapacity:true)
+    }
+    public func frame(id: String, ns: UInt64, wall: Int64, frame: WitFrame, verified: Bool) {
+        guard let stream = textStream else {
+            append("samples.csv",Data(frame.csv(identifier:id,ns:ns,wall:wall,inertialVerified:verified).utf8),frame:true)
+            return
+        }
+        lock.lock()
+        guard !closed, result.error.isEmpty else { lock.unlock(); return }
+        if queued >= 8000 { result.dropped += 1; result.error = "TXT 写盘积压"; lock.unlock(); return }
+        queued += 1; result.peak = max(result.peak,queued); lock.unlock()
+        io.async {
+            defer { self.lock.lock(); self.queued -= 1; self.result.frames += 1; self.lock.unlock() }
+            do {
+                try autoreleasepool {
+                    if let bytes = stream.accept(id:id,ns:ns,wall:wall,frame:frame,verified:verified) {
+                        self.textBuffer.append(bytes)
+                        if self.textBuffer.count >= 64*1024 { try self.writeTextBuffer() }
+                    }
+                }
+            } catch { self.recordError(error) }
+        }
+    }
     public func derived(_ row: [String:Any]) {
+        guard !textOnly else { return }
         do { var bytes = try JSONFile.bytes(row); bytes.append(10); append(PoseMonitor.file, bytes) }
         catch { recordError(error) }
     }
     public func relative(id: String, ns: UInt64, quaternion: [Double], reference: String) {
+        guard !textOnly else { return }
         guard quaternion.count == 4 else { recordError(LabError.invalid("派生姿态维度错误")); return }
         let row = [String(ns),id]+quaternion.map { String($0) }+[reference]
         append("relative_pose.csv",Data((row.joined(separator:",")+"\n").utf8))
     }
     public func event(id: String = "", ns: UInt64, message: String) {
+        guard !textOnly else { return }
         do { var line = try JSONFile.bytes(["elapsed_ns":ns,"address":id,"message":message]); line.append(10); append("events.jsonl", line) } catch { recordError(error) }
     }
     private func recordError(_ error: Error) { lock.lock(); result.error = error.localizedDescription; lock.unlock() }
     public func flush() {
         io.async {
             do {
+                try self.writeTextBuffer()
                 for handle in self.handles.values { try handle.synchronize() }
                 let free = (try FileManager.default.attributesOfFileSystem(forPath: self.directory.path)[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0
                 if free < 64*1024*1024 { throw LabError.invalid("剩余空间不足64MiB") }
@@ -243,8 +301,21 @@ public final class SessionWriter {
     public func close(summary: [String: Any], completion: @escaping (Result<[String: Any], Error>) -> Void) {
         lock.lock(); if closed { lock.unlock(); return }; closed = true; lock.unlock()
         io.async {
-            for handle in self.handles.values { do { try handle.synchronize(); try handle.close() } catch { self.recordError(error) } }
+            do { try self.writeTextBuffer() } catch { self.recordError(error) }
+            for handle in self.handles.values {
+                do { try handle.synchronize() } catch { self.recordError(error) }
+                do { try handle.close() } catch { self.recordError(error) }
+            }
             var final = summary; let result = self.status()
+            if let stream = self.textStream {
+                final["txt_rows"] = stream.rows
+                final["txt_bytes"] = result.storedBytes
+                final["txt_sha256"] = self.textHash.finalize().map { String(format:"%02x",$0) }.joined()
+                final["unverified_inertial_frames_omitted"] = stream.skipped
+                if stream.rows == 0 || stream.skipped > 0 {
+                    final["quality_passed"] = false; final["accepted"] = false; final["status"] = "txt_incomplete"
+                }
+            }
             final["dropped_log_records"] = result.dropped; final["storage_error"] = result.error; final["writer_queue_peak"] = result.peak
             final["notifications"] = result.notifications; final["frames"] = result.frames
             if result.dropped > 0 || !result.error.isEmpty { final["quality_passed"] = false; final["accepted"] = false; final["status"] = "storage_error" }

@@ -27,6 +27,8 @@ struct RecordsView: View {
             }
             Section("导出 · \(rows.count)条符合筛选") {
                 NavigationLink { ExportFilesView() } label: { Label("已导出文件",systemImage:"archivebox") }.accessibilityIdentifier("exportFiles")
+                NavigationLink { PrivateUploadView() } label: { Label("按受试者上传 TXT",systemImage:"icloud.and.arrow.up") }
+                    .accessibilityIdentifier("privateTXT").disabled(model.busy)
                 Button("导出当前任务全部尝试") { model.export(model.trials.filter { $0.studyID == model.study?.id && !$0.diagnostic }) }.disabled(model.busy || model.study == nil)
                 Button("导出筛选后的\(rows.count)条记录") { model.export(rows) }.disabled(model.busy || rows.isEmpty)
                 Button("刷新记录") { model.reload() }.disabled(model.busy)
@@ -65,7 +67,7 @@ struct RecordView: View {
     private var recordContents: some View {
         List {
             Section("本条结果") {
-                Text("导出ZIP包含示例格式TXT（27列），以及原始逐帧数据和各项来源时间。").font(.caption).foregroundStyle(.secondary)
+                Text("每条记录导出为单独的维特 27 列 TXT。新采集只保存 TXT 和任务、质量索引，旧记录保留。").font(.caption).foregroundStyle(.secondary)
                 Text(current.id).font(.caption)
                 if let d = detail { Text(d.subject+" · "+d.actionName); Text(String(format:"动作段 %.3f秒",d.duration)); Text("结束原因："+d.reason) }
                 Text(current.qualityPassed ? "数据质量通过":"数据质量未通过").foregroundStyle(current.qualityPassed ? .teal:.orange)
@@ -99,7 +101,7 @@ struct RecordView: View {
                     }
                 }
             }
-            Text("磁场、四元数及其完整统计保留在导出文件中。").font(.caption).foregroundStyle(.secondary)
+            Text("TXT 中的磁场与四元数取最近一次读数，接收率以本页统计为准。").font(.caption).foregroundStyle(.secondary)
             Section("修改审计") {
                 if current.reviews.isEmpty { Text("没有人工修改，正常结束且质量通过时默认正常").font(.footnote) }
                 ForEach(current.reviews,id:\.revision) { row in VStack(alignment:.leading) { Text("修改\(row.revision) · \(row.decision == "accepted" ? "恢复动作合格":"标记待补录")"); Text(row.reason).font(.footnote); Text(Date(timeIntervalSince1970:Double(row.wall_ms)/1000),style:.date).font(.caption) } }

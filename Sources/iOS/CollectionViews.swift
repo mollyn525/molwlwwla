@@ -27,7 +27,7 @@ struct CaptureView: View {
                 Text("诊断独立保存，不占正式编号。点击即保存，3秒后标记动作开始。").font(.footnote).foregroundStyle(.secondary)
                 Button("开始诊断录制（手动结束）") { model.diagnostic(seconds:0) }.disabled(model.busy)
                 Button("开始60秒诊断") { model.diagnostic(seconds:60) }.disabled(model.busy)
-                Text("下拉通知中心或控制中心时继续采集；锁屏或切到其他 App 进入后台时结束并保留本次记录。").font(.caption).foregroundStyle(.secondary)
+                Text("新记录保存为维特 27 列 TXT，不另存蓝牙原始帧。下拉通知中心或控制中心时继续采集，锁屏或切到其他 App 进入后台时结束并保留本次记录。").font(.caption).foregroundStyle(.secondary)
             }
         }.buttonStyle(.borderless).navigationTitle("采集")
          .safeAreaInset(edge:.bottom) {
@@ -36,7 +36,7 @@ struct CaptureView: View {
          .alert("新建匿名受试者任务",isPresented:$showNew) {
             TextField("例如 S001",text:$subject).textInputAutocapitalization(.never)
             Button("建立") { model.create(subject) }; Button("取消",role:.cancel) {}
-         } message: { Text("只填写匿名编号，不填写姓名。新任务会重置佩戴与参考状态；建议重新核验，未完成也可采集原始数据。") }
+         } message: { Text("只填写匿名编号，不填写姓名。新任务会重置佩戴与参考状态；建议重新核验，未完成也可采集维特 TXT。") }
     }
 }
 struct RecordingControls: View {

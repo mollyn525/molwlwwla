@@ -46,7 +46,7 @@ struct SettingsView: View {
             Section("提示方式") { Text("声音关闭 · 振动关闭"); Text("保留界面告警及质量事件。").font(.footnote).foregroundStyle(.secondary) }
             Section("独立版本 \(model.version)") {
                 NavigationLink("连接诊断 / 导出日志") { ConnectionLogView() }
-                Text("保留本App现有任务、绑定与历史数据；ZIP通过系统分享或“文件”保存。")
+                Text("任务、绑定与历史数据保留。采集记录可导出维特 TXT，或手动上传至 GitHub 私有库。")
                 Text("手机接收时间不能证明四项内部同步或15台间同步；四元数范数正常不代表姿态正确。磁场校准结果可在操作日志中查看。").font(.caption).foregroundStyle(.secondary)
             }
         }.buttonStyle(.borderless).navigationTitle("设置")

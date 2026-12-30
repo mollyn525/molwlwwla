@@ -39,7 +39,7 @@ struct RecordDetail {
             if let policy, !policy.requiredNames.allSatisfy({ name in rates.filter { $0.name == name }.count == 1 }) { issues.append("必需数据统计缺失或重复") }
             if policy == .inertial {
                 for s in rates where !QualityPolicy.current.requiredNames.contains(s.name) {
-                    if s.frames == 0 || s.max_gap_ms >= 500 { notices.append((s.name == "quaternion" ? "四元数":"磁场")+"存在缺失或停更，详见导出；不参与惯性质量判定") }
+                    if s.frames == 0 || s.max_gap_ms >= 500 { notices.append((s.name == "quaternion" ? "四元数":"磁场")+"存在缺失或停更，不参与惯性质量判定") }
                 }
             }
             if (row["invalid_quaternions"] as? Int ?? 0) > 0 {
@@ -48,7 +48,7 @@ struct RecordDetail {
             if (row["parser_discarded_bytes"] as? Int ?? 0) > 0 || (row["tail_bytes"] as? Int ?? 0) > 0 { issues.append("解析字节丢弃或残留半帧") }
             devices.append(RecordedDevice(id:id,name:name,role:role,streams:rates,issues:issues,notices:notices))
         }
-        if summary["fault_event"] as? Bool == true { failureReasons.append("记录过停更、断线或前台/存储异常事件，详见events.jsonl") }
+        if summary["fault_event"] as? Bool == true { failureReasons.append("记录过停更、断线或前台/存储异常事件") }
         let order = BodyRole.all.map(\.name)
         devices.sort { (order.firstIndex(of:$0.role) ?? 99) < (order.firstIndex(of:$1.role) ?? 99) }
     }
